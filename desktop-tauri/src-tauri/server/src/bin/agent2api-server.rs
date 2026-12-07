@@ -24,6 +24,7 @@
 //!   AGENT2API_PROXY_HOME        配置/数据目录（旧名 WORKBUDDY_PROXY_HOME 兼容读）
 //!   AGENT2API_HOST              监听地址，默认 0.0.0.0
 //!   AGENT2API_PROXY_PORT        监听端口（旧名 WORKBUDDY_PROXY_PORT），默认 3065
+//!   AGENT2API_TLS_CERT / AGENT2API_TLS_KEY  可选：PEM 证书链与私钥，启用原生 HTTPS
 //!   AGENT2API_PANEL_PORT        可选：面板分端口 —— 设置后管理面（界面 + /api/*）
 //!                               单独监听该端口，主端口只保留 /v1/* 网关；
 //!                               公网部署只映射主端口，即可把面板留在内网
@@ -367,10 +368,15 @@ fn start_gateway(
     }
     agent2api_server::server::core::update::systemd::notify_ready();
 
+    let scheme = if std::env::var_os("AGENT2API_TLS_CERT").is_some_and(|value| !value.is_empty()) {
+        "https"
+    } else {
+        "http"
+    };
     logging::log(
         "[Server]",
         &format!(
-            "headless 运行中：面板 http://{}:{}/ ｜ API http://{}:{}/v1",
+            "headless 运行中：面板 {scheme}://{}:{}/ ｜ API {scheme}://{}:{}/v1",
             display_host(launch.host),
             launch.port,
             display_host(launch.host),

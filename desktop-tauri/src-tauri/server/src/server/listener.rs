@@ -10,6 +10,7 @@ use axum::{serve::ListenerExt, Router};
 use crate::port_conflict::{ConflictKind, PortConflict};
 
 use super::shutdown::{Role, Shared, TaskGuard};
+use super::tls::{Settings as TlsSettings, TlsListener};
 use super::{http, logging, ServerState};
 
 /// accept 因资源不足失败后，等多久再试一次。
@@ -21,9 +22,14 @@ pub(super) struct Bound {
     pub(super) role: Role,
     socket: TcpListener,
     router: Router,
+    tls: Option<TlsSettings>,
 }
 
 pub(super) fn bind(state: &ServerState) -> Result<Vec<Bound>, PortConflict> {
+    // Invalid TLS settings fail startup instead of silently exposing plain HTTP.
+    let tls = TlsSettings::from_env().map_err(|error| {
+        PortConflict::new(ConflictKind::Other, state.port, None, &error)
+    })?;
     let panel_port = state.panel_port.filter(|port| *port != state.port);
     let main_router = if panel_port.is_some() {
         http::gateway_router(state.clone())
@@ -36,6 +42,7 @@ pub(super) fn bind(state: &ServerState) -> Result<Vec<Bound>, PortConflict> {
         role: Role::Main,
         socket: main,
         router: main_router,
+        tls: tls.clone(),
     }];
     if let Some((port, router)) = panel_router {
         // 第二端口失败时main随本地变量释放，尚未spawn任何serve或关闭任务。
@@ -44,6 +51,7 @@ pub(super) fn bind(state: &ServerState) -> Result<Vec<Bound>, PortConflict> {
             role: Role::Panel,
             socket,
             router,
+            tls,
         });
     }
     Ok(listeners)
@@ -215,6 +223,7 @@ pub(super) async fn serve(bound: Bound, shared: Arc<Shared>, guard: TaskGuard) {
         role,
         socket,
         router,
+        tls,
     } = bound;
     if shared.stopping() {
         drop(socket);
@@ -245,17 +254,31 @@ pub(super) async fn serve(bound: Bound, shared: Arc<Shared>, guard: TaskGuard) {
         shared: shared.clone(),
         role,
         recovery: AcceptRecovery::default(),
-    }
-    // Axum为TapIo保留Addr的ConnectInfo实现；依旧向原handler提供SocketAddr。
-    .tap_io(|_: &mut tokio::net::TcpStream| {});
-    let result = axum::serve(
-        socket,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        stop.requested().await;
-    })
-    .await;
+    };
+    // Preserve peer addresses and the existing HTTP drain lifecycle for either transport.
+    let result = if let Some(tls) = tls {
+        let router = router.layer(axum::middleware::from_fn(super::tls::https_context));
+        let socket = match TlsListener::new(socket, tls) {
+            Ok(socket) => socket,
+            Err(error) => {
+                guard.complete(Err(format!("TLS reload signal setup failed: {error}")), true);
+                return;
+            }
+        }
+        .tap_io(|_: &mut tokio_rustls::server::TlsStream<tokio::net::TcpStream>| {});
+        axum::serve(socket, router.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(async move {
+                stop.requested().await;
+            })
+            .await
+    } else {
+        let socket = socket.tap_io(|_: &mut tokio::net::TcpStream| {});
+        axum::serve(socket, router.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(async move {
+                stop.requested().await;
+            })
+            .await
+    };
     let confirmed = result.is_ok();
     let result = result.map_err(|error| format!("{}服务异常退出: {error}", role.label()));
     // axum 0.8.9正常返回前关闭accept并等连接任务退出；panic/drop由外层guard记未知。

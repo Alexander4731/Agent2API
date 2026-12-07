@@ -1,0 +1,8 @@
+# The server binary is compiled and tested by native-tls.yml on Debian bookworm.
+FROM aimodcc/agent2api@sha256:35ae118d1b16610504f38863362c9c2dd01e8c2cf89852c272927448d4d104da
+COPY native-tls-out/agent2api-server /usr/local/bin/agent2api-server
+COPY desktop-tauri/ui /app/ui
+ENV AGENT2API_SELF_UPDATE=0
+# This image serves router.108848.xyz; loopback avoids public DNS/NAT in health checks.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS --noproxy '*' --resolve router.108848.xyz:3070:127.0.0.1 https://router.108848.xyz:3070/health || exit 1

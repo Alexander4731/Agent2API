@@ -363,3 +363,13 @@ Quando há uma nova versão, uma barra "Reiniciar e atualizar" surge na parte de
 | Ver status do takeover de Agent, restaurar | Reescrever configurações de clientes (um celular não lê arquivos locais) |
 
 A barra lateral do desktop tem uma entrada "Abrir no celular" no rodapé que leva à mesma página.
+
+## HTTPS nativo (compilação personalizada)
+
+Configure `AGENT2API_TLS_CERT` (cadeia PEM completa) e `AGENT2API_TLS_KEY` (chave privada sem criptografia) para usar TLS 1.2/1.3 diretamente nas portas principal e opcional do painel, sem proxy reverso. Sem ambas, o HTTP é preservado. Arquivos ausentes, ilegíveis, inválidos ou incompatíveis impedem a inicialização sem retornar ao HTTP. Monte o diretório de certificados somente para leitura. No Linux/Unix, `SIGHUP` verifica e recarrega alterações válidas sem interromper conexões. Falhas mantêm o certificado atual e registram um erro. Não há consulta periódica aos arquivos. Acrescente `docker kill --signal HUP agent2api-3070` ao hook existente de renovação ACME bem-sucedida (ajuste o nome do contêiner), preservando suas ações. A montagem do diretório disponibiliza os novos arquivos sem cópia. Em outras plataformas, reinicie o serviço após a renovação. O ambiente de implantação gerencia emissão e renovação. Defina `AGENT2API_SELF_UPDATE=0` e atualize reconstruindo a imagem, evitando que o painel substitua o binário por uma versão oficial sem TLS.
+
+```env
+AGENT2API_TLS_CERT=/etc/agent2api/tls/fullchain.pem
+AGENT2API_TLS_KEY=/etc/agent2api/tls/privkey.pem
+AGENT2API_SELF_UPDATE=0
+```

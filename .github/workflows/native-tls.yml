@@ -1,0 +1,56 @@
+name: Native TLS image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-tls-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: .native-tls-cache
+          key: native-tls-bookworm-${{ hashFiles('desktop-tauri/src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            native-tls-bookworm-${{ hashFiles('desktop-tauri/src-tauri/Cargo.lock') }}-
+      - name: Test TLS and compile Linux server on Debian bookworm
+        run: |
+          mkdir -p .native-tls-cache/cargo .native-tls-cache/target .native-tls-cache/test-target
+          docker run --rm \
+            -v "$PWD:/source" -w /source \
+            -e CARGO_HOME=/source/.native-tls-cache/cargo \
+            -e CARGO_TARGET_DIR=/source/.native-tls-cache/target \
+            -e CARGO_BUILD_JOBS=2 -e CARGO_INCREMENTAL=0 \
+            -e CARGO_PROFILE_RELEASE_LTO=false \
+            -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            rust:1-bookworm bash scripts/build-native-tls.sh
+      - name: Build and export runtime image
+        run: |
+          image="agent2api-native-tls:main-${GITHUB_SHA:0:12}"
+          docker build -f Dockerfile.native-tls -t "$image" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          printf '%s\n' "$image" > native-tls-out/image.txt
+          docker image inspect "$image" --format '{{.Id}}' > native-tls-out/image-id.txt
+          docker save "$image" | gzip -1 > native-tls-out/agent2api-native-tls.tar.gz
+          cd native-tls-out
+          sha256sum agent2api-native-tls.tar.gz agent2api-server > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-tls-linux-amd64-${{ github.sha }}
+          path: native-tls-out/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Make cache readable by runner
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" .native-tls-cache

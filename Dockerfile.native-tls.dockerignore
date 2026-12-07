@@ -1,0 +1,6 @@
+**
+!native-tls-out/
+!native-tls-out/agent2api-server
+!desktop-tauri/
+!desktop-tauri/ui/
+!desktop-tauri/ui/**

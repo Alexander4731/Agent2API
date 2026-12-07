@@ -363,3 +363,13 @@ When a new version is available, a "Restart & update" bar floats at the bottom: 
 | View Agent takeover status, restore | Rewrite client configs (a phone cannot read local files) |
 
 The desktop sidebar has an "Open on phone" entry at the bottom that leads to the same page.
+
+## Native HTTPS (custom build)
+
+Set both `AGENT2API_TLS_CERT` (PEM full chain) and `AGENT2API_TLS_KEY` (unencrypted private key) to serve TLS 1.2/1.3 directly on the main and optional panel ports without a reverse proxy. Leaving both unset preserves HTTP; missing, unreadable, invalid or mismatched files fail startup without HTTP fallback. Mount the certificate directory read-only. On Linux/Unix, `SIGHUP` checks and reloads valid certificate changes without interrupting connections; failures retain the current certificate and log an error. There is no file polling. Append `docker kill --signal HUP agent2api-3070` to the existing ACME renewal-success hook (adjust the container name), preserving its existing actions. The directory mount exposes renewed files without copying. Restart the service after renewal on other platforms. The deployment environment manages issuance and renewal. Set `AGENT2API_SELF_UPDATE=0` for custom images and upgrade by rebuilding, so panel updates cannot replace the TLS binary with an official HTTP-only binary.
+
+```env
+AGENT2API_TLS_CERT=/etc/agent2api/tls/fullchain.pem
+AGENT2API_TLS_KEY=/etc/agent2api/tls/privkey.pem
+AGENT2API_SELF_UPDATE=0
+```

@@ -379,3 +379,13 @@ Release 裡的 `Agent2API-<版本>.ipa` **預設是未簽名包** —— 蘋果�
 | 檢視 Agent 接管狀態、還原 | 改寫用戶端設定（手機讀不到本機檔案） |
 
 桌面端側欄底部有「手機端開啟」入口，點開即是同一個頁面。
+
+## 原生 HTTPS（自訂建置）
+
+同時設定 `AGENT2API_TLS_CERT`（PEM 完整憑證鏈）與 `AGENT2API_TLS_KEY`（未加密私鑰），主連接埠與選用面板連接埠即可直接使用 TLS 1.2/1.3，無需反向代理。兩者均未設定時維持 HTTP；檔案缺失、無法讀取、無效或不匹配時啟動失敗，不退回 HTTP。憑證目錄唯讀掛載進容器。Linux/Unix 收到 `SIGHUP` 時檢查並熱載入憑證，既有連線不受影響；失敗保留舊憑證並記錄錯誤，不輪詢檔案。將 `docker kill --signal HUP agent2api-3070` 追加至現有 ACME 續期成功鉤子（容器名稱依部署調整），保留原有動作；目錄掛載可直接讀取新憑證，無須複製。其他平台更新憑證後重新啟動服務。憑證簽發與續期由部署環境管理。自訂映像設定 `AGENT2API_SELF_UPDATE=0` 並透過重新建置升級，避免面板更新換成不含 TLS 的官方程式。
+
+```env
+AGENT2API_TLS_CERT=/etc/agent2api/tls/fullchain.pem
+AGENT2API_TLS_KEY=/etc/agent2api/tls/privkey.pem
+AGENT2API_SELF_UPDATE=0
+```
