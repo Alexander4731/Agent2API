@@ -35,6 +35,7 @@ jobs:
             -e CARGO_PROFILE_RELEASE_LTO=false \
             -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
             rust:1-bookworm bash scripts/build-native-tls.sh
+          sudo chown -R "$(id -u):$(id -g)" native-tls-out
       - name: Build and export runtime image
         run: |
           image="agent2api-native-tls:main-${GITHUB_SHA:0:12}"
